@@ -1,0 +1,9 @@
+*
+!package*.json
+!tsconfig.json
+!prisma/
+!prisma/**
+!src/
+!src/**
+!web/
+!web/**

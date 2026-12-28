@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Admin {
+  id           Int         @id
+  login        String      @unique
+  passwordHash String?
+  operations   Operation[]
+}
+
+model Item {
+  id       String  @id
+  position Int     @unique
+  name     String
+  category String
+  brand    String
+  model    String
+  sku      String? @unique @db.Citext
+  barcode  String? @unique
+  unit     String
+  min      BigInt  @default(0)
+  serial   Boolean @default(false)
+  photo    String?
+  lines    Line[]
+}
+
+model Team {
+  id       String    @id
+  name     String
+  contact  String?
+  projects Project[]
+}
+
+model Project {
+  id         String      @id
+  name       String
+  address    String?
+  teamId     String
+  team       Team        @relation(fields: [teamId], references: [id])
+  closed     Boolean     @default(false)
+  operations Operation[]
+}
+
+enum Movement {
+  receipt
+  issue
+  return
+  install
+  loss
+  stockloss
+  adjustin
+  adjustout
+  reverse
+}
+
+model Operation {
+  id         String     @id
+  sequence   BigInt     @unique @default(autoincrement())
+  date       DateTime   @default(now()) @db.Timestamptz(3)
+  type       Movement
+  projectId  String?
+  project    Project?   @relation(fields: [projectId], references: [id])
+  authorId   Int
+  author     Admin      @relation(fields: [authorId], references: [id])
+  note       String     @default("")
+  reversalOf String?    @unique
+  original   Operation? @relation("Reversal", fields: [reversalOf], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal   Operation? @relation("Reversal")
+  lines      Line[]
+}
+
+model Line {
+  operationId String
+  operation   Operation @relation(fields: [operationId], references: [id])
+  position    Int
+  itemId      String
+  item        Item      @relation(fields: [itemId], references: [id])
+  q           BigInt
+  serials     String[]
+
+  @@id([operationId, itemId])
+  @@unique([operationId, position])
+}

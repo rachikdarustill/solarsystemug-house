@@ -1,0 +1,8 @@
+[Unit]
+Description=Резервная копия склада
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/house
+ExecStart=/opt/house/backup.sh

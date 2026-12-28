@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    logging: &logs
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=30", "-c", "work_mem=4MB"]
+    environment:
+      POSTGRES_USER: house
+      POSTGRES_DB: house
+      POSTGRES_PASSWORD: ${HOUSE_DB_PASSWORD:?Set HOUSE_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U house -d house"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    image: ${HOUSE_IMAGE:-house:local}
+    build: .
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      HOST: 0.0.0.0
+      TZ: Europe/Moscow
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3100}
+      DATABASE_URL: postgresql://house:${HOUSE_DB_PASSWORD:?Set HOUSE_DB_PASSWORD}@db:5432/house?connection_limit=5
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-ec", "./node_modules/.bin/prisma migrate deploy && npm run seed && exec node dist/server.js"]
+    ports:
+      - "127.0.0.1:3100:3000"
+volumes:
+  pgdata:

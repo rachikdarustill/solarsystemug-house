@@ -1,0 +1,77 @@
+name: Склад
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Обновить рабочий сервер после проверок
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: house_test
+          POSTGRES_USER: house
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U house -d house_test" --health-interval 3s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://house:ci_only@127.0.0.1:5432/house_test
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run generate && npm run build && npm test
+      - run: ./node_modules/.bin/prisma migrate deploy && npm run seed && npm run seed
+      - run: ./node_modules/.bin/playwright install --with-deps chromium
+      - run: node tests/browser.mjs
+      - run: docker build -t house:${{ github.sha }} .
+      - if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+        run: docker save house:${{ github.sha }} | gzip > /tmp/house.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+        with:
+          name: house-image
+          path: /tmp/house.tar.gz
+          retention-days: 1
+  deploy:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: house-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: house-image
+      - name: Передать проверенный образ
+        env:
+          DEPLOY_KEY: ${{ secrets.HOUSE_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.HOUSE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/house_key"
+          hosts="$RUNNER_TEMP/house_hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$hosts"
+          ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" house-deploy@171.22.129.52 "release $GITHUB_SHA" < house.tar.gz
