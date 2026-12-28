@@ -34,15 +34,15 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
-    if (m.type() === 'error' && !m.text().includes('401')) errors.push(m.text())
+    if (m.type() === 'error') errors.push(m.text())
   })
-  page.on('requestfailed', (r) => errors.push(r.url()))
+  const stateResponses = []
+  page.on('requestfailed', (r) => {
+    errors.push(r.method() + ' ' + r.url() + ' ' + r.failure()?.errorText)
+  })
   page.on('response', (r) => {
-    if (
-      r.status() >= 400 &&
-      !(r.url() === origin + '/api/state' && r.status() === 401)
-    )
-      errors.push(r.url())
+    if (r.url() === origin + '/api/state') stateResponses.push(r.status())
+    if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + r.url())
   })
   await page.goto(origin)
   await page.fill('#login-name', 'admin')
@@ -73,6 +73,8 @@ try {
   await page.click('[data-action="logout"]')
   await page.waitForSelector('#login')
   assert.deepEqual(errors, [])
+  // Только после входа и при перезагрузке с действующей сессией.
+  assert.deepEqual(stateResponses, [200, 200])
 } finally {
   await browser?.close()
   await app.close()

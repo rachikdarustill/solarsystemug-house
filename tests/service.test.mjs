@@ -38,6 +38,7 @@ test('Склад через Fastify и PostgreSQL в памяти', async (t) =>
     app.inject({ method: 'POST', url: '/api/' + path, headers, payload })
   const get = (path) => app.inject({ url: '/api/' + path, headers })
   assert.equal((await app.inject('/')).statusCode, 200)
+  assert.deepEqual((await get('session')).json(), { authenticated: false })
   assert.equal((await get('state')).statusCode, 401)
   assert.equal(
     (await post('login', { login: 'admin', password: 'incorrect' })).statusCode,
@@ -47,6 +48,7 @@ test('Склад через Fastify и PostgreSQL в памяти', async (t) =>
   assert.equal(login.statusCode, 200)
   headers.cookie = login.headers['set-cookie'].split(';')[0]
   assert.match(login.headers['set-cookie'], /Secure/)
+  assert.deepEqual((await get('session')).json(), { authenticated: true })
   let data = (await get('state')).json()
   const send = async (kind, value, status = 200, revision = data.revision) => {
     const result = await post('command', { kind, value, revision })
@@ -95,5 +97,6 @@ test('Склад через Fastify и PostgreSQL в памяти', async (t) =>
   await send('teams', { id: 't', name: 'test' }, 403)
   headers.origin = origin
   await post('logout', {})
+  assert.deepEqual((await get('session')).json(), { authenticated: false })
   assert.equal((await get('state')).statusCode, 401)
 })

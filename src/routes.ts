@@ -25,6 +25,15 @@ export function register(
     '; HttpOnly; Path=/; SameSite=Strict; Max-Age=' +
     (id ? lifetime : 0) +
     (secure ? '; Secure' : '')
+  function sessionId(header?: string) {
+    return (
+      header
+        ?.split(/;\s*/)
+        .find((c) => c.startsWith(cookieName + '='))
+        ?.slice(cookieName.length + 1) ?? ''
+    )
+  }
+  const active = (id: string) => (sessions.get(id) ?? 0) > Date.now()
   app.addHook('onRequest', async (req, reply) => {
     reply
       .header('Cache-Control', 'no-store')
@@ -40,16 +49,15 @@ export function register(
       (req.headers.origin !== origin || req.headers['x-house'] !== '1')
     )
       return reply.code(403).send({ message: 'Источник запроса отклонён' })
-    if (path === '/api/login') return
-    const id =
-      req.headers.cookie
-        ?.split(/;\s*/)
-        .find((c) => c.startsWith(cookieName + '='))
-        ?.slice(cookieName.length + 1) ?? ''
-    if ((sessions.get(id) ?? 0) <= Date.now())
+    if (path === '/api/login' || path === '/api/session') return
+    const id = sessionId(req.headers.cookie)
+    if (!active(id))
       return reply.code(401).send({ message: 'Войдите в систему' })
     if (path === '/api/logout' && req.method === 'POST') sessions.delete(id)
   })
+  app.get('/api/session', async (req) => ({
+    authenticated: active(sessionId(req.headers.cookie)),
+  }))
   for (const file of [
     'index.html',
     'app.js',

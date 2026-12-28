@@ -143,11 +143,11 @@ async function api(path, body) {
   } catch {
     throw Error('Связь прервалась. Перед повтором обновите журнал.')
   }
+  const data = await res.json()
   if (res.status === 401 && path !== 'login') {
     loginScreen()
     throw Error('Войдите в систему')
   }
-  const data = await res.json()
   if (!res.ok) throw Error(data.message)
   return data
 }
@@ -188,6 +188,7 @@ function loginScreen() {
 }
 async function start() {
   try {
+    if (!(await api('session')).authenticated) return loginScreen()
     load(await api('state'))
     nav('home')
   } catch (error) {
